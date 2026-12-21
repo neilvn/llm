@@ -1,0 +1,29 @@
+import matrix
+
+
+# Creates a rows-by-cols matrix filled with uniform random values in [-scale, scale).
+fn random_matrix(rows: UInt, cols: UInt, scale: Float) -> matrix.Matrix:
+    var flat: Vec[Float] = []
+    for _ in 0..(rows * cols):
+        flat.push((rand() * 2.0 - 1.0) * scale)
+    matrix.Matrix(rows=rows, cols=cols, data=flat)
+
+
+# Computes the element-wise ReLU backward pass: passes grad where pre_act > 0, else 0.
+fn relu_backward(pre_act: matrix.Matrix, grad: matrix.Matrix) -> matrix.Matrix:
+    var flat: Vec[Float] = []
+    for i in 0..pre_act.data.len():
+        if pre_act.data[i] > 0.0:
+            flat.push(grad.data[i])
+        else:
+            flat.push(0.0)
+    matrix.Matrix(rows=pre_act.rows, cols=pre_act.cols, data=flat)
+
+
+# Sums each column across all rows, producing a 1-by-cols bias gradient matrix.
+fn sum_rows(m: matrix.Matrix) -> matrix.Matrix:
+    var flat = zeros(m.cols)
+    for r in 0..m.rows:
+        for c in 0..m.cols:
+            flat[c] += m.data[r * m.cols + c]
+    matrix.Matrix(rows=1, cols=m.cols, data=flat)

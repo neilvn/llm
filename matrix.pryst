@@ -1,0 +1,119 @@
+struct Matrix:
+    rows: UInt
+    cols: UInt
+    data: Vec[Float]
+
+    fn from_rows(input: Vec[Vec[Float]]) -> Result[Matrix]:
+        if input.len() == 0:
+            return Err("There are no input rows")
+
+        var cols = input[0].len()
+        if cols == 0:
+            return Err("Matrix rows must not be empty")
+
+        var flat: Vec[Float] = []
+
+        for row in input:
+            if row.len() != cols:
+                return Err("Width of this row is " + String(row.len()) + " but cols is " + String(cols))
+            
+            for value in row:
+                flat.push(value)
+
+        return Ok(Matrix(rows=input.len(), cols=cols, data=flat))
+
+
+    fn get(self, row: UInt, col: UInt) -> Result[Float]:
+        if row >= self.rows:
+            return Err("Given row is greater than rows in matrix")
+        elif col >= self.cols:
+            return Err("Given col is greater than cols in matrix")
+        else:
+            return Ok(self.data[row * self.cols + col])   
+
+
+    fn matmul(self, matrix: Matrix) -> Result[Matrix]:
+        if self.cols != matrix.rows:
+            return Err("Cols of this matrix must equal rows of other matrix")
+
+        var flat: Vec[Float] = []
+
+        for i in 0..self.rows:
+            for j in 0..matrix.cols:
+                var sum: Float = 0.0
+
+                for k in 0..self.cols:
+                    sum += self.data[i * self.cols + k] * matrix.data[k * matrix.cols + j]
+                flat.push(sum)
+
+        return Ok(Matrix(rows=self.rows, cols=matrix.cols, data=flat))
+
+
+    # Creates a rows-by-cols matrix whose elements are all zero.
+    fn zeros(rows: UInt, cols: UInt) -> Result[Matrix]:
+        if rows == 0:
+            return Err("matrix must have at least one row")
+        if cols == 0:
+            return Err("matrix rows must not be empty")
+        Ok(Matrix(rows=rows, cols=cols, data=zeros(rows * cols)))
+
+
+    # Returns the transpose of the matrix, swapping its rows and columns.
+    fn transpose(self) -> Matrix:
+        var flat: Vec[Float] = []
+        for col in 0..self.cols:
+            for row in 0..self.rows:
+                flat.push(self.data[(row * self.cols) + col])
+        Matrix(rows=self.cols, cols=self.rows, data=flat)
+
+
+    # Adds two matrices element by element; a single-row matrix is broadcast across the other matrix's rows.
+    fn add(self, other: Matrix) -> Result[Matrix]:
+        var flat: Vec[Float] = []
+        if self.rows == other.rows and self.cols == other.cols:
+            for i in 0..self.data.len():
+                flat.push(self.data[i] + other.data[i])
+        elif other.rows == 1 and other.cols == self.cols:
+            for row in 0..self.rows:
+                for col in 0..self.cols:
+                    flat.push(self.data[(row * self.cols) + col] + other.data[col])
+        elif self.rows == 1 and self.cols == other.cols:
+            for row in 0..other.rows:
+                for col in 0..other.cols:
+                    flat.push(self.data[col] + other.data[(row * other.cols) + col])
+        else:
+            return Err("dimension mismatch: cannot add " + String(self.rows) + "x" + String(self.cols) + " and " + String(other.rows) + "x" + String(other.cols))
+        let out_rows = if self.rows > other.rows:
+            self.rows
+        else:
+            other.rows
+        Ok(Matrix(rows=out_rows, cols=self.cols, data=flat))
+
+
+    # Subtracts another matrix from this matrix element by element.
+    fn sub(self, other: Matrix) -> Result[Matrix]:
+        if self.rows != other.rows or self.cols != other.cols:
+            return Err("dimension mismatch: cannot subtract " + String(other.rows) + "x" + String(other.cols) + " from " + String(self.rows) + "x" + String(self.cols))
+        var flat: Vec[Float] = []
+        for i in 0..self.data.len():
+            flat.push(self.data[i] - other.data[i])
+        Ok(Matrix(rows=self.rows, cols=self.cols, data=flat))
+
+
+    # Multiplies every element of the matrix by a scalar factor.
+    fn scale(self, factor: Float) -> Matrix:
+        var flat: Vec[Float] = []
+        for value in self.data:
+            flat.push(value * factor)
+        Matrix(rows=self.rows, cols=self.cols, data=flat)
+
+
+    # Returns a matrix with each negative element replaced by zero and positive elements unchanged.
+    fn relu(self) -> Matrix:
+        var flat: Vec[Float] = []
+        for value in self.data:
+            if value > 0.0:
+                flat.push(value)
+            else:
+                flat.push(0.0)
+        Matrix(rows=self.rows, cols=self.cols, data=flat)

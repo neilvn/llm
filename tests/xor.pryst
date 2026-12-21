@@ -1,0 +1,127 @@
+import matrix
+import layers
+
+
+# Computes mean squared error loss between predictions and targets.
+fn mse_loss(pred: matrix.Matrix, target: matrix.Matrix) -> Float:
+    var sum: Float = 0.0
+    for i in 0..pred.data.len():
+        let diff = pred.data[i] - target.data[i]
+        sum += diff * diff
+    sum / Float(pred.data.len())
+
+
+# Computes the derivative of mean squared error loss with respect to predictions.
+fn mse_grad(pred: matrix.Matrix, target: matrix.Matrix) -> matrix.Matrix:
+    let n = Float(pred.data.len())
+    var flat: Vec[Float] = []
+    for i in 0..pred.data.len():
+        flat.push(2.0 * (pred.data[i] - target.data[i]) / n)
+    matrix.Matrix(rows=pred.rows, cols=pred.cols, data=flat)
+
+
+# Runs a single forward pass of the 2-layer MLP and returns its output.
+fn forward(
+    x: matrix.Matrix,
+    w1: matrix.Matrix,
+    b1: matrix.Matrix,
+    w2: matrix.Matrix,
+    b2: matrix.Matrix
+) -> Result[matrix.Matrix]:
+    let z1 = x.matmul(w1)?.add(b1)?
+    let h1 = z1.relu()
+    h1.matmul(w2)?.add(b2)
+
+
+# Verifies the analytical gradient for one entry of w1 against finite differences.
+fn check_w1_grad(
+    x: matrix.Matrix,
+    y: matrix.Matrix,
+    w1: matrix.Matrix,
+    b1: matrix.Matrix,
+    w2: matrix.Matrix,
+    b2: matrix.Matrix,
+    analytical: matrix.Matrix
+) -> Result[Float]:
+    let eps: Float = 0.00001
+    var w1_plus = w1
+    w1_plus.data[0] += eps
+    var w1_minus = w1
+    w1_minus.data[0] -= eps
+    let l_plus = mse_loss(forward(x, w1_plus, b1, w2, b2)?, y)
+    let l_minus = mse_loss(forward(x, w1_minus, b1, w2, b2)?, y)
+    let numerical = (l_plus - l_minus) / (2.0 * eps)
+    var diff = analytical.data[0] - numerical
+    if diff < 0.0:
+        diff = -diff
+    Ok(diff)
+
+
+# Trains a 2-layer MLP on the XOR dataset using gradient descent.
+fn train_xor() -> Result[Unit]:
+    seed_rng(42)
+
+    let x = matrix.Matrix.from_rows([
+        [0.0, 0.0],
+        [0.0, 1.0],
+        [1.0, 0.0],
+        [1.0, 1.0],
+    ])?
+    let y = matrix.Matrix.from_rows([
+        [0.0],
+        [1.0],
+        [1.0],
+        [0.0],
+    ])?
+
+    var w1 = layers.random_matrix(2, 8, 1.0)
+    var b1 = matrix.Matrix.zeros(1, 8)?
+    var w2 = layers.random_matrix(8, 1, 1.0)
+    var b2 = matrix.Matrix.zeros(1, 1)?
+
+    let lr: Float = 0.1
+
+    for step in 0..2000:
+        # Forward pass
+        let z1 = x.matmul(w1)?.add(b1)?
+        let h1 = z1.relu()
+        let out = h1.matmul(w2)?.add(b2)?
+        let loss = mse_loss(out, y)
+
+        # Backward pass
+        let d_out = mse_grad(out, y)
+        let d_w2 = h1.transpose().matmul(d_out)?
+        let d_b2 = layers.sum_rows(d_out)
+        let d_h1 = d_out.matmul(w2.transpose())?
+        let d_z1 = layers.relu_backward(z1, d_h1)
+        let d_w1 = x.transpose().matmul(d_z1)?
+        let d_b1 = layers.sum_rows(d_z1)
+
+        if step == 0:
+            let g_err = check_w1_grad(x, y, w1, b1, w2, b2, d_w1)?
+            print("grad check |diff|: " + String(g_err))
+            print("step 0 loss: " + String(loss))
+
+        # SGD update
+        w1 = w1.sub(d_w1.scale(lr))?
+        b1 = b1.sub(d_b1.scale(lr))?
+        w2 = w2.sub(d_w2.scale(lr))?
+        b2 = b2.sub(d_b2.scale(lr))?
+
+        if step == 1999:
+            let final_out = forward(x, w1, b1, w2, b2)?
+            print("step 1999 loss: " + String(mse_loss(final_out, y)))
+            print("predictions:")
+            for r in 0..4:
+                let ri = UInt(r)
+                print("  " + String(x.get(ri, 0)?) + " xor " + String(x.get(ri, 1)?) + " -> " + String(final_out.get(ri, 0)?))
+
+    Ok(())
+
+
+fn main() -> Unit:
+    match train_xor():
+        Ok(_): ()
+        Err(message):
+            eprint("error: " + message)
+            exit(1)

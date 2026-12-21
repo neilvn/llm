@@ -1,0 +1,15 @@
+import matrix
+
+fn main() -> Unit:
+    match matrix.Matrix.from_rows([[1.0, 2.5, 3.0], [4.0, 5.0, 6.0]]):
+        Ok(a):
+            match matrix.Matrix.from_rows([[7.5], [8.0], [9.0]]):
+                Ok(b):
+                    match a.matmul(b):
+                        Ok(c):
+                            match c.get(0, 0):
+                                Ok(value): print(value)
+                                Err(message): print(message)
+                        Err(message): print(message)
+                Err(message): print(message)
+        Err(message): print(message)
