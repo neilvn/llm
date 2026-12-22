@@ -9,6 +9,16 @@ fn random_matrix(rows: UInt, cols: UInt, scale: Float) -> matrix.Matrix:
     matrix.Matrix(rows=rows, cols=cols, data=flat)
 
 
+# He init for layers feeding a ReLU: uniform bound sqrt(6 / fan_in), fan_in = rows.
+fn he_matrix(rows: UInt, cols: UInt) -> matrix.Matrix:
+    random_matrix(rows, cols, sqrt(6.0 / Float(rows)))
+
+
+# Xavier init for linear/output layers: uniform bound sqrt(6 / (fan_in + fan_out)).
+fn xavier_matrix(rows: UInt, cols: UInt) -> matrix.Matrix:
+    random_matrix(rows, cols, sqrt(6.0 / Float(rows + cols)))
+
+
 # Computes the element-wise ReLU backward pass: passes grad where pre_act > 0, else 0.
 fn relu_backward(pre_act: matrix.Matrix, grad: matrix.Matrix) -> matrix.Matrix:
     var flat: Vec[Float] = []

@@ -54,7 +54,7 @@ struct Matrix:
         if rows == 0:
             return Err("matrix must have at least one row")
         if cols == 0:
-            return Err("matrix rows must not be empty")
+            return Err("matrix must have at least one column")
         Ok(Matrix(rows=rows, cols=cols, data=zeros(rows * cols)))
 
 
@@ -90,13 +90,36 @@ struct Matrix:
         Ok(Matrix(rows=out_rows, cols=self.cols, data=flat))
 
 
-    # Subtracts another matrix from this matrix element by element.
+    # Subtracts another matrix element by element; a single-row matrix is broadcast across the other matrix's rows.
     fn sub(self, other: Matrix) -> Result[Matrix]:
-        if self.rows != other.rows or self.cols != other.cols:
+        var flat: Vec[Float] = []
+        if self.rows == other.rows and self.cols == other.cols:
+            for i in 0..self.data.len():
+                flat.push(self.data[i] - other.data[i])
+        elif other.rows == 1 and other.cols == self.cols:
+            for row in 0..self.rows:
+                for col in 0..self.cols:
+                    flat.push(self.data[(row * self.cols) + col] - other.data[col])
+        elif self.rows == 1 and self.cols == other.cols:
+            for row in 0..other.rows:
+                for col in 0..other.cols:
+                    flat.push(self.data[col] - other.data[(row * other.cols) + col])
+        else:
             return Err("dimension mismatch: cannot subtract " + String(other.rows) + "x" + String(other.cols) + " from " + String(self.rows) + "x" + String(self.cols))
+        let out_rows = if self.rows > other.rows:
+            self.rows
+        else:
+            other.rows
+        Ok(Matrix(rows=out_rows, cols=self.cols, data=flat))
+
+
+    # Multiplies two matrices element by element (Hadamard product).
+    fn mul(self, other: Matrix) -> Result[Matrix]:
+        if self.rows != other.rows or self.cols != other.cols:
+            return Err("dimension mismatch: cannot multiply " + String(self.rows) + "x" + String(self.cols) + " by " + String(other.rows) + "x" + String(other.cols))
         var flat: Vec[Float] = []
         for i in 0..self.data.len():
-            flat.push(self.data[i] - other.data[i])
+            flat.push(self.data[i] * other.data[i])
         Ok(Matrix(rows=self.rows, cols=self.cols, data=flat))
 
 

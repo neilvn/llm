@@ -1,0 +1,123 @@
+import matrix
+import layers
+
+
+# Fails unless actual equals expected row-by-row within tolerance.
+fn expect_matrix(actual: matrix.Matrix, expected_rows: Vec[Vec[Float]], label: String) -> Result[Unit]:
+    let expected_mat = matrix.Matrix.from_rows(expected_rows)?
+
+    if actual.rows != expected_mat.rows or actual.cols != expected_mat.cols:
+        return Err(label + ": shape mismatch, got " + String(actual.rows) + "x" + String(actual.cols) + ", expected " + String(expected_mat.rows) + "x" + String(expected_mat.cols))
+
+    for i in 0..actual.data.len():
+        var diff = actual.data[i] - expected_mat.data[i]
+        if diff < 0.0:
+            diff = -diff
+        if diff > 0.000001:
+            return Err(label + ": value mismatch at flat index " + String(i) + ", got " + String(actual.data[i]) + ", expected " + String(expected_mat.data[i]))
+
+    Ok(())
+
+
+# Fails unless result is Err.
+fn expect_err(result: Result[matrix.Matrix], label: String) -> Result[Unit]:
+    match result:
+        Ok(_):
+            return Err(label + ": expected Err, got Ok")
+        Err(_):
+            return Ok(())
+    Ok(())
+
+
+# Fails unless result is Err (Float variant).
+fn expect_err_float(result: Result[Float], label: String) -> Result[Unit]:
+    match result:
+        Ok(_):
+            return Err(label + ": expected Err, got Ok")
+        Err(_):
+            return Ok(())
+    Ok(())
+
+
+# Fails unless every entry of m is within [-bound, bound].
+fn expect_within_bound(m: matrix.Matrix, bound: Float, label: String) -> Result[Unit]:
+    for i in 0..m.data.len():
+        var v = m.data[i]
+        if v < 0.0:
+            v = -v
+        if v > bound + 0.000001:
+            return Err(label + ": value out of bound at flat index " + String(i))
+    Ok(())
+
+
+fn run_tests() -> Result[Unit]:
+    let a = matrix.Matrix.from_rows([[1.0, 2.0], [3.0, 4.0]])?
+    let b = matrix.Matrix.from_rows([[5.0, 6.0], [7.0, 8.0]])?
+
+    # get
+    let got = a.get(1, 0)?
+    if got != 3.0:
+        return Err("get: expected 3.0, got " + String(got))
+    expect_err_float(a.get(2, 0), "get row out of bounds")?
+    expect_err_float(a.get(0, 2), "get col out of bounds")?
+
+    # from_rows errors
+    expect_err(matrix.Matrix.from_rows([]), "from_rows empty")?
+    expect_err(matrix.Matrix.from_rows([[1.0], [1.0, 2.0]]), "from_rows ragged")?
+
+    # matmul
+    expect_matrix(a.matmul(b)?, [[19.0, 22.0], [43.0, 50.0]], "matmul")?
+    expect_err(a.matmul(matrix.Matrix.from_rows([[1.0, 2.0, 3.0]])?), "matmul shape mismatch")?
+
+    # transpose
+    let rect = matrix.Matrix.from_rows([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]])?
+    expect_matrix(rect.transpose(), [[1.0, 4.0], [2.0, 5.0], [3.0, 6.0]], "transpose")?
+
+    # add: exact, bias broadcast, reverse broadcast
+    expect_matrix(a.add(b)?, [[6.0, 8.0], [10.0, 12.0]], "add exact")?
+    let bias = matrix.Matrix.from_rows([[10.0, 20.0]])?
+    expect_matrix(a.add(bias)?, [[11.0, 22.0], [13.0, 24.0]], "add broadcast")?
+    expect_matrix(bias.add(a)?, [[11.0, 22.0], [13.0, 24.0]], "add reverse broadcast")?
+    expect_err(a.add(rect), "add shape mismatch")?
+
+    # sub: exact, bias broadcast, reverse broadcast
+    expect_matrix(b.sub(a)?, [[4.0, 4.0], [4.0, 4.0]], "sub exact")?
+    expect_matrix(a.sub(bias)?, [[-9.0, -18.0], [-7.0, -16.0]], "sub broadcast")?
+    expect_matrix(bias.sub(a)?, [[9.0, 18.0], [7.0, 16.0]], "sub reverse broadcast")?
+    expect_err(a.sub(rect), "sub shape mismatch")?
+
+    # mul: exact and mismatch
+    expect_matrix(a.mul(b)?, [[5.0, 12.0], [21.0, 32.0]], "mul exact")?
+    expect_err(a.mul(rect), "mul shape mismatch")?
+
+    # scale and relu
+    expect_matrix(a.scale(2.0), [[2.0, 4.0], [6.0, 8.0]], "scale")?
+    let mixed = matrix.Matrix.from_rows([[-1.0, 2.0], [0.0, -3.0]])?
+    expect_matrix(mixed.relu(), [[0.0, 2.0], [0.0, 0.0]], "relu")?
+
+    # zeros
+    expect_matrix(matrix.Matrix.zeros(2, 3)?, [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0]], "zeros")?
+    expect_err(matrix.Matrix.zeros(0, 3), "zeros zero rows")?
+    expect_err(matrix.Matrix.zeros(3, 0), "zeros zero cols")?
+
+    # layers helpers
+    seed_rng(42)
+    expect_within_bound(layers.random_matrix(2, 3, 0.5), 0.5, "random_matrix bound")?
+    expect_within_bound(layers.he_matrix(4, 3), sqrt(6.0 / 4.0), "he_matrix bound")?
+    expect_within_bound(layers.xavier_matrix(4, 3), sqrt(6.0 / 7.0), "xavier_matrix bound")?
+
+    let grad = matrix.Matrix.from_rows([[10.0, 20.0], [30.0, 40.0]])?
+    expect_matrix(layers.relu_backward(mixed, grad), [[0.0, 20.0], [0.0, 0.0]], "relu_backward")?
+
+    let tall = matrix.Matrix.from_rows([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]])?
+    expect_matrix(layers.sum_rows(tall), [[9.0, 12.0]], "sum_rows")?
+
+    Ok(())
+
+
+fn main() -> Unit:
+    match run_tests():
+        Ok(_): print("all matrix tests passed")
+        Err(message):
+            eprint("error: " + message)
+            exit(1)

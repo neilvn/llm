@@ -33,28 +33,76 @@ fn forward(
     h1.matmul(w2)?.add(b2)
 
 
-# Verifies the analytical gradient for one entry of w1 against finite differences.
-fn check_w1_grad(
+# Computes MSE loss after perturbing one entry of one parameter matrix.
+# param: 0 = w1, 1 = b1, 2 = w2, 3 = b2.
+fn perturbed_loss(
     x: matrix.Matrix,
     y: matrix.Matrix,
     w1: matrix.Matrix,
     b1: matrix.Matrix,
     w2: matrix.Matrix,
     b2: matrix.Matrix,
-    analytical: matrix.Matrix
+    param: Int,
+    index: UInt,
+    delta: Float
+) -> Result[Float]:
+    var w1_new = w1
+    var b1_new = b1
+    var w2_new = w2
+    var b2_new = b2
+
+    if param == 0:
+        w1_new.data[index] += delta
+    elif param == 1:
+        b1_new.data[index] += delta
+    elif param == 2:
+        w2_new.data[index] += delta
+    else:
+        b2_new.data[index] += delta
+
+    Ok(mse_loss(forward(x, w1_new, b1_new, w2_new, b2_new)?, y))
+
+
+# Computes the numerical gradient for one flat entry via central differences.
+fn numerical_grad(
+    x: matrix.Matrix,
+    y: matrix.Matrix,
+    w1: matrix.Matrix,
+    b1: matrix.Matrix,
+    w2: matrix.Matrix,
+    b2: matrix.Matrix,
+    param: Int,
+    index: UInt
 ) -> Result[Float]:
     let eps: Float = 0.00001
-    var w1_plus = w1
-    w1_plus.data[0] += eps
-    var w1_minus = w1
-    w1_minus.data[0] -= eps
-    let l_plus = mse_loss(forward(x, w1_plus, b1, w2, b2)?, y)
-    let l_minus = mse_loss(forward(x, w1_minus, b1, w2, b2)?, y)
-    let numerical = (l_plus - l_minus) / (2.0 * eps)
-    var diff = analytical.data[0] - numerical
-    if diff < 0.0:
-        diff = -diff
-    Ok(diff)
+    let l_plus = perturbed_loss(x, y, w1, b1, w2, b2, param, index, eps)?
+    let l_minus = perturbed_loss(x, y, w1, b1, w2, b2, param, index, -eps)?
+    Ok((l_plus - l_minus) / (2.0 * eps))
+
+
+# Checks every entry of one parameter matrix against numerical gradients and
+# returns the maximum absolute difference.
+fn check_param_grad(
+    x: matrix.Matrix,
+    y: matrix.Matrix,
+    w1: matrix.Matrix,
+    b1: matrix.Matrix,
+    w2: matrix.Matrix,
+    b2: matrix.Matrix,
+    param: Int,
+    analytical: matrix.Matrix
+) -> Result[Float]:
+    var max_diff: Float = 0.0
+
+    for index in 0..analytical.data.len():
+        let numerical = numerical_grad(x, y, w1, b1, w2, b2, param, index)?
+        var diff = analytical.data[index] - numerical
+        if diff < 0.0:
+            diff = -diff
+        if diff > max_diff:
+            max_diff = diff
+
+    Ok(max_diff)
 
 
 # Trains a 2-layer MLP on the XOR dataset using gradient descent.
@@ -74,9 +122,9 @@ fn train_xor() -> Result[Unit]:
         [0.0],
     ])?
 
-    var w1 = layers.random_matrix(2, 8, 1.0)
+    var w1 = layers.he_matrix(2, 8)
     var b1 = matrix.Matrix.zeros(1, 8)?
-    var w2 = layers.random_matrix(8, 1, 1.0)
+    var w2 = layers.xavier_matrix(8, 1)
     var b2 = matrix.Matrix.zeros(1, 1)?
 
     let lr: Float = 0.1
@@ -98,8 +146,22 @@ fn train_xor() -> Result[Unit]:
         let d_b1 = layers.sum_rows(d_z1)
 
         if step == 0:
-            let g_err = check_w1_grad(x, y, w1, b1, w2, b2, d_w1)?
-            print("grad check |diff|: " + String(g_err))
+            let w1_err = check_param_grad(x, y, w1, b1, w2, b2, 0, d_w1)?
+            let b1_err = check_param_grad(x, y, w1, b1, w2, b2, 1, d_b1)?
+            let w2_err = check_param_grad(x, y, w1, b1, w2, b2, 2, d_w2)?
+            let b2_err = check_param_grad(x, y, w1, b1, w2, b2, 3, d_b2)?
+
+            var max_err: Float = w1_err
+            if b1_err > max_err:
+                max_err = b1_err
+            if w2_err > max_err:
+                max_err = w2_err
+            if b2_err > max_err:
+                max_err = b2_err
+
+            print("grad check max |diff|: w1=" + String(w1_err) + " b1=" + String(b1_err) + " w2=" + String(w2_err) + " b2=" + String(b2_err))
+            if max_err > 0.00001:
+                return Err("gradient check failed: max |diff| = " + String(max_err))
             print("step 0 loss: " + String(loss))
 
         # SGD update

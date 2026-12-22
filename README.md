@@ -4,11 +4,10 @@ A minimal, dependency-free character-level GPT built from scratch in Pryst (no e
 
 ## Layout
 
-- `matrix.pryst` — flat row-major `Matrix` and basic ops (`matmul`, `transpose`, `add`, `sub`, `scale`, `relu`, `zeros`, `get`)
+- `matrix.pryst` — flat row-major `Matrix` and basic ops (`matmul`, `transpose`, `add`, `sub`, `mul`, `scale`, `relu`, `zeros`, `get`)
 - `layers.pryst` — reusable neural-net helpers (`random_matrix`, `relu_backward`, `sum_rows`)
 - `main.pryst` — entry point
 - `tests/` — milestone-only test harnesses (e.g. `tests/xor.pryst`), symlinked to root modules
-- `PLAN.md` — architecture spec and milestone status
 
 ## Run
 
