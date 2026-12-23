@@ -1,0 +1,88 @@
+import text
+
+
+fn run_tests() -> Result[Unit]:
+    # roundtrip on a small known string (incl. newline)
+    let sample = "First Citizen:\nHello, World! 123\n"
+    let vocab = text.build_vocab(sample)
+    let encoded = text.encode(sample, vocab)
+    if encoded.len() != sample.chars().len():
+        return Err("encode: token count " + String(encoded.len()) + " != char count " + String(sample.chars().len()))
+    let decoded = text.decode(encoded, vocab)?
+    if decoded != sample:
+        return Err("roundtrip: decoded text differs from original")
+
+    # stoi/itos inverse on the sample vocab
+    for i in 0..vocab.itos.len():
+        match vocab.stoi.get(vocab.itos[i]):
+            Some(idx):
+                if idx != i:
+                    return Err("vocab inverse: stoi[itos[" + String(i) + "]] = " + String(idx))
+            None:
+                return Err("vocab inverse: char at index " + String(i) + " missing from stoi")
+
+    # decode rejects out-of-range tokens
+    match text.decode([UInt(9999)], vocab):
+        Ok(_):
+            return Err("decode: expected Err for out-of-range token")
+        Err(_):
+            ()
+
+    # real corpus vocab size
+    let corpus = read_file("data/input.txt")?
+    let real_vocab = text.build_vocab(corpus)
+    if real_vocab.itos.len() != 65:
+        return Err("real vocab: expected 65 chars, got " + String(real_vocab.itos.len()))
+
+    # split: sizes and boundary on identity tokens (value == position)
+    var identity: Vec[UInt] = []
+    for i in 0..100:
+        identity.push(UInt(i))
+    let parts = text.split(identity, 0.9)
+    if parts.train.len() != 90 or parts.val.len() != 10:
+        return Err("split: expected 90/10, got " + String(parts.train.len()) + "/" + String(parts.val.len()))
+    if parts.train[89] != UInt(89) or parts.val[0] != UInt(90):
+        return Err("split: boundary wrong, train must end at 89 and val start at 90")
+
+    # batch on identity train tokens: starts directly readable from x[0]
+    var big: Vec[UInt] = []
+    for i in 0..1000:
+        big.push(UInt(i))
+    let big_split = text.split(big, 0.9)
+    seed_rng(42)
+    let pairs = text.batch(big_split.train, UInt(32), UInt(16))
+    if pairs.len() != 16:
+        return Err("batch: expected 16 pairs, got " + String(pairs.len()))
+    for p in pairs:
+        if p.x.len() != 32 or p.y.len() != 32:
+            return Err("batch: expected x/y length 32, got " + String(p.x.len()) + "/" + String(p.y.len()))
+        for t in 0..31:
+            if p.y[t] != p.x[t + 1]:
+                return Err("batch shift: y[t] != x[t+1] at t=" + String(t))
+            if p.x[t + 1] != p.x[t] + UInt(1):
+                return Err("batch contiguity: x is not a contiguous window at t=" + String(t))
+        if p.y[31] != p.x[31] + UInt(1):
+            return Err("batch shift: y[last] is not the token after x[last]")
+        # train-only: identity values are positions in the full vec,
+        # so every element must lie inside the train range [0, 900)
+        for v in p.x:
+            if v >= UInt(900):
+                return Err("batch leakage: element " + String(v) + " at/after val cutoff 900")
+
+    # seed reproducibility: same seed -> same first window
+    seed_rng(123)
+    let first = text.batch(big_split.train, UInt(32), UInt(16))
+    seed_rng(123)
+    let second = text.batch(big_split.train, UInt(32), UInt(16))
+    if first[0].x != second[0].x or first[0].y != second[0].y:
+        return Err("batch seed: same seed produced different batches")
+
+    Ok(())
+
+
+fn main() -> Unit:
+    match run_tests():
+        Ok(_): print("all text tests passed")
+        Err(message):
+            eprint("error: " + message)
+            exit(1)

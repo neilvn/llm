@@ -1,0 +1,96 @@
+struct Vocab:
+    itos: Vec[String]
+    stoi: Map[String, UInt]
+
+
+struct Split:
+    train: Vec[UInt]
+    val: Vec[UInt]
+
+
+struct Pair:
+    x: Vec[UInt]
+    y: Vec[UInt]
+
+
+# vocabulary of all characters in text. itos is int to string
+fn build_vocab(input: String) -> Vocab:
+    var itos: Vec[String] = []
+    var stoi: Map[String, UInt] = Map()
+
+    let chars = input.chars()
+    for i in 0..chars.len():
+        let char = String(chars[i])
+        if stoi.contains_key(char):
+            continue
+
+        stoi.insert(char, itos.len())
+        itos.push(char)
+
+    Vocab(itos=itos, stoi=stoi)
+
+      
+# translate input text using vocab to list of vocab ints
+fn encode(input: String, vocab: Vocab) -> Vec[UInt]:
+    var translation: Vec[UInt] = []
+    let chars = input.chars()
+
+    for c in chars:
+        let char = String(c)
+        if vocab.stoi.contains_key(char):
+            match vocab.stoi.get(char):
+                Some(result): translation.push(result)
+                None: ()
+
+    return translation
+
+
+# turn list of vocab ints into single text
+fn decode(translation: Vec[UInt], vocab: Vocab) -> Result[String]:
+    var output = ""
+
+    for index in translation:
+        if index >= vocab.itos.len():
+            return Err("Translation index out of vocab range")
+        output += vocab.itos[index]
+
+    Ok(output)
+
+
+# split tokens into two vecs at cutoff point
+fn split(tokens: Vec[UInt], ratio: Float) -> Split:
+    var train: Vec[UInt] = []
+    var val: Vec[UInt] = []
+    let cutoff = UInt(Float(tokens.len()) * ratio)
+
+    for i in 0..tokens.len():
+        if i < cutoff:
+            train.push(tokens[i])
+        else:
+            val.push(tokens[i])
+
+    Split(train=train, val=val)
+
+# create a list of pairs of tokens and their off-by-one counterparts
+# i.e. given [1, 2, 3, 4, 5, 6, 7], then x=[3, 4, 5, 6] and y=[4, 5, 6, 7]
+fn batch(tokens: Vec[UInt], T: UInt, count: UInt) -> Vec[Pair]:
+    var pairs: Vec[Pair] = []
+
+    for _ in 0..count:
+        let start = UInt(rand() * Float(tokens.len() - T - 1))
+        var x: Vec[UInt] = []
+        var y: Vec[UInt] = []
+
+        for i in start..start + T:
+            x.push(tokens[i])
+            y.push(tokens[i + 1])
+
+        pairs.push(Pair(x=x, y=y))
+
+    return pairs
+
+    
+        
+
+
+

@@ -59,7 +59,7 @@ Baseline API you can rely on:
 **Get the data** — Tiny Shakespeare (~1.1 MB) is not in the repo. Download it first:
 
 ```sh
-curl -o input.txt https://raw.githubusercontent.com/karpathy/char-rnn/master/data/tinyshakespeare/input.txt
+mkdir -p data && curl -o data/input.txt https://raw.githubusercontent.com/karpathy/char-rnn/master/data/tinyshakespeare/input.txt
 ```
 
 **Implement** — new `text.pryst`
