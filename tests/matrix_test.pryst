@@ -68,6 +68,8 @@ fn run_tests() -> Result[Unit]:
     # matmul
     expect_matrix(a.matmul(b)?, [[19.0, 22.0], [43.0, 50.0]], "matmul")?
     expect_err(a.matmul(matrix.Matrix.from_rows([[1.0, 2.0, 3.0]])?), "matmul shape mismatch")?
+    expect_matrix(a.matmul_fast(b)?, [[19.0, 22.0], [43.0, 50.0]], "matmul_fast")?
+    expect_err(a.matmul_fast(matrix.Matrix.from_rows([[1.0, 2.0, 3.0]])?), "matmul_fast shape mismatch")?
 
     # transpose
     let rect = matrix.Matrix.from_rows([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]])?

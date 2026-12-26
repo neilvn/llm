@@ -49,6 +49,25 @@ struct Matrix:
         return Ok(Matrix(rows=self.rows, cols=matrix.cols, data=flat))
 
 
+    # Faster matmul: i-k-j order (contiguous inner loop), preallocated output.
+    fn matmul_fast(self, matrix: Matrix) -> Result[Matrix]:
+        if self.cols != matrix.rows:
+            return Err("Cols of this matrix must equal rows of other matrix")
+
+        var flat = zeros(self.rows * matrix.cols)
+
+        for i in 0..self.rows:
+            let out_row = i * matrix.cols
+            let in_row = i * self.cols
+            for k in 0..self.cols:
+                let a = self.data[in_row + k]
+                let other_row = k * matrix.cols
+                for j in 0..matrix.cols:
+                    flat[out_row + j] += a * matrix.data[other_row + j]
+
+        Ok(Matrix(rows=self.rows, cols=matrix.cols, data=flat))
+
+
     # Creates a rows-by-cols matrix whose elements are all zero.
     fn zeros(rows: UInt, cols: UInt) -> Result[Matrix]:
         if rows == 0:
