@@ -1,0 +1,218 @@
+import matrix
+import layers
+
+
+fn abs_f(x: Float) -> Float:
+    if x < 0.0:
+        return -x
+    return x
+
+
+fn is_bad(x: Float) -> Bool:
+    return x - x != 0.0
+
+
+fn expect_close(actual: Float, expected: Float, tol: Float, label: String) -> Result[Unit]:
+    if is_bad(actual):
+        return Err(label + ": got non-finite value " + String(actual))
+    if abs_f(actual - expected) > tol:
+        return Err(label + ": got " + String(actual) + ", expected " + String(expected))
+    Ok(())
+
+
+fn expect_matrix_close(actual: matrix.Matrix, expected_rows: Vec[Vec[Float]], tol: Float, label: String) -> Result[Unit]:
+    let expected = matrix.Matrix.from_rows(expected_rows)?
+    if actual.rows != expected.rows or actual.cols != expected.cols:
+        return Err(label + ": shape mismatch, got " + String(actual.rows) + "x" + String(actual.cols) + ", expected " + String(expected.rows) + "x" + String(expected.cols))
+    for i in 0..actual.data.len():
+        if is_bad(actual.data[i]):
+            return Err(label + ": non-finite value at flat index " + String(i))
+        if abs_f(actual.data[i] - expected.data[i]) > tol:
+            return Err(label + ": mismatch at flat index " + String(i) + ", got " + String(actual.data[i]) + ", expected " + String(expected.data[i]))
+    Ok(())
+
+
+fn row_sum(m: matrix.Matrix, row: UInt) -> Float:
+    var total: Float = 0.0
+    for c in 0..m.cols:
+        total += m.data[row * m.cols + c]
+    total
+
+
+fn ce_shifted(logits: matrix.Matrix, targets: Vec[UInt], index: UInt, delta: Float) -> Float:
+    var shifted = logits
+    shifted.data[index] += delta
+    layers.cross_entropy(shifted, targets)
+
+
+fn test_softmax_rows_sum_to_one() -> Result[Unit]:
+    seed_rng(7)
+    let logits = layers.random_matrix(UInt(5), UInt(6), 4.0)
+    let probs = layers.softmax_rows(logits)
+    for r in 0..probs.rows:
+        for c in 0..probs.cols:
+            let p = probs.data[r * probs.cols + c]
+            if is_bad(p):
+                return Err("softmax random: non-finite entry at row " + String(r) + " col " + String(c))
+            if p < 0.0:
+                return Err("softmax random: negative entry at row " + String(r) + " col " + String(c))
+        expect_close(row_sum(probs, UInt(r)), 1.0, 0.000000001, "softmax random: row " + String(r) + " sum")?
+    Ok(())
+
+
+fn test_softmax_uniform_logits() -> Result[Unit]:
+    let logits = matrix.Matrix.from_rows([[0.0, 0.0, 0.0, 0.0]])?
+    let probs = layers.softmax_rows(logits)
+    expect_matrix_close(probs, [[0.25, 0.25, 0.25, 0.25]], 0.000000001, "softmax uniform")?
+    Ok(())
+
+
+fn test_softmax_extreme_logits() -> Result[Unit]:
+    let huge = matrix.Matrix.from_rows([[1000000000000000000000000000000.0, 0.0, -1000000000000000000000000000000.0]])?
+    let huge_probs = layers.softmax_rows(huge)
+    expect_matrix_close(huge_probs, [[1.0, 0.0, 0.0]], 0.000000001, "softmax huge logits")?
+
+    let very_negative = matrix.Matrix.from_rows([[-1000000000000000000000000000000.0, -1000000000000000000000000000000.0, -1000000000000000000000000000000.0]])?
+    let neg_probs = layers.softmax_rows(very_negative)
+    expect_matrix_close(neg_probs, [[0.3333333333, 0.3333333333, 0.3333333333]], 0.000001, "softmax very negative logits")?
+    Ok(())
+
+
+fn test_softmax_shift_invariance() -> Result[Unit]:
+    let base = matrix.Matrix.from_rows([[1.0, 2.0, 3.0]])?
+    let shifted = matrix.Matrix.from_rows([[1001.0, 1002.0, 1003.0]])?
+    let p_base = layers.softmax_rows(base)
+    let p_shifted = layers.softmax_rows(shifted)
+    for i in 0..p_base.data.len():
+        expect_close(p_shifted.data[i], p_base.data[i], 0.000000001, "softmax shift invariance at index " + String(i))?
+    Ok(())
+
+
+fn test_logsumexp_uniform() -> Result[Unit]:
+    let logits = matrix.Matrix.from_rows([[0.0, 0.0, 0.0, 0.0], [1000.0, 1000.0, 1000.0, 1000.0]])?
+    let lse = layers.logsumexp_rows(logits)
+    if lse.len() != 2:
+        return Err("logsumexp: expected 2 rows, got " + String(lse.len()))
+    expect_close(lse[0], ln(4.0), 0.000000001, "logsumexp uniform row 0")?
+    expect_close(lse[1], 1000.0 + ln(4.0), 0.000000001, "logsumexp large row 1")?
+    Ok(())
+
+
+fn test_cross_entropy_uniform_is_ln_v() -> Result[Unit]:
+    let logits = matrix.Matrix.from_rows([[0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0]])?
+    var targets: Vec[UInt] = []
+    targets.push(UInt(0))
+    targets.push(UInt(3))
+    let loss = layers.cross_entropy(logits, targets)
+    expect_close(loss, ln(4.0), 0.000000001, "cross entropy uniform V=4, T=2")?
+    Ok(())
+
+
+fn test_cross_entropy_known_value() -> Result[Unit]:
+    let logits = matrix.Matrix.from_rows([[0.0, 1.0]])?
+    var targets: Vec[UInt] = []
+    targets.push(UInt(0))
+    let loss = layers.cross_entropy(logits, targets)
+    expect_close(loss, ln(1.0 + exp(1.0)), 0.000000001, "cross entropy known value")?
+    Ok(())
+
+
+fn test_cross_entropy_extreme_logits() -> Result[Unit]:
+    let logits = matrix.Matrix.from_rows([[1000000000000000000000000000000.0, 0.0]])?
+
+    var easy: Vec[UInt] = []
+    easy.push(UInt(0))
+    let easy_loss = layers.cross_entropy(logits, easy)
+    if is_bad(easy_loss):
+        return Err("cross entropy huge logits, correct target: non-finite loss")
+    if easy_loss < -0.000000001:
+        return Err("cross entropy huge logits, correct target: negative loss " + String(easy_loss))
+
+    var hard: Vec[UInt] = []
+    hard.push(UInt(1))
+    let hard_loss = layers.cross_entropy(logits, hard)
+    if is_bad(hard_loss):
+        return Err("cross entropy huge logits, wrong target: non-finite loss")
+    if hard_loss < 1000000000000000000000000000000.0 * 0.999:
+        return Err("cross entropy huge logits, wrong target: loss too small " + String(hard_loss))
+    Ok(())
+
+
+fn test_cross_entropy_mean_over_t() -> Result[Unit]:
+    let one_row = matrix.Matrix.from_rows([[0.0, 0.0, 0.0, 0.0]])?
+    var one_target: Vec[UInt] = []
+    one_target.push(UInt(1))
+    let loss_one = layers.cross_entropy(one_row, one_target)
+
+    let two_rows = matrix.Matrix.from_rows([[0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0]])?
+    var two_targets: Vec[UInt] = []
+    two_targets.push(UInt(1))
+    two_targets.push(UInt(2))
+    let loss_two = layers.cross_entropy(two_rows, two_targets)
+
+    expect_close(loss_two, loss_one, 0.000000001, "cross entropy mean over T (T=1 vs T=2 same loss)")?
+    Ok(())
+
+
+fn test_cross_entropy_grad_known_values() -> Result[Unit]:
+    let logits = matrix.Matrix.from_rows([[0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0]])?
+    var targets: Vec[UInt] = []
+    targets.push(UInt(2))
+    targets.push(UInt(0))
+    let grad = layers.cross_entropy_grad(logits, targets)
+    expect_matrix_close(grad, [[0.125, 0.125, -0.375, 0.125], [-0.375, 0.125, 0.125, 0.125]], 0.000000001, "cross entropy grad known values")?
+    Ok(())
+
+
+fn test_cross_entropy_grad_row_sums_zero() -> Result[Unit]:
+    seed_rng(3)
+    let logits = layers.random_matrix(UInt(3), UInt(5), 3.0)
+    var targets: Vec[UInt] = []
+    targets.push(UInt(0))
+    targets.push(UInt(4))
+    targets.push(UInt(2))
+    let grad = layers.cross_entropy_grad(logits, targets)
+    for r in 0..grad.rows:
+        expect_close(row_sum(grad, UInt(r)), 0.0, 0.000000001, "cross entropy grad row " + String(r) + " sum")?
+    Ok(())
+
+
+fn test_cross_entropy_grad_finite_difference() -> Result[Unit]:
+    seed_rng(11)
+    let logits = layers.random_matrix(UInt(3), UInt(4), 2.0)
+    var targets: Vec[UInt] = []
+    targets.push(UInt(0))
+    targets.push(UInt(3))
+    targets.push(UInt(1))
+    let analytical = layers.cross_entropy_grad(logits, targets)
+    let eps: Float = 0.00001
+    for i in 0..analytical.data.len():
+        let plus = ce_shifted(logits, targets, UInt(i), eps)
+        let minus = ce_shifted(logits, targets, UInt(i), -eps)
+        let numerical = (plus - minus) / (2.0 * eps)
+        expect_close(analytical.data[i], numerical, 0.000001, "cross entropy grad finite difference at flat index " + String(i))?
+    Ok(())
+
+
+fn run_tests() -> Result[Unit]:
+    test_softmax_rows_sum_to_one()?
+    test_softmax_uniform_logits()?
+    test_softmax_extreme_logits()?
+    test_softmax_shift_invariance()?
+    test_logsumexp_uniform()?
+    test_cross_entropy_uniform_is_ln_v()?
+    test_cross_entropy_known_value()?
+    test_cross_entropy_extreme_logits()?
+    test_cross_entropy_mean_over_t()?
+    test_cross_entropy_grad_known_values()?
+    test_cross_entropy_grad_row_sums_zero()?
+    test_cross_entropy_grad_finite_difference()?
+    Ok(())
+
+
+fn main() -> Unit:
+    match run_tests():
+        Ok(_): print("all softmax and cross-entropy tests passed")
+        Err(message):
+            eprint("error: " + message)
+            exit(1)

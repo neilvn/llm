@@ -37,3 +37,7 @@ fn sum_rows(m: matrix.Matrix) -> matrix.Matrix:
         for c in 0..m.cols:
             flat[c] += m.data[r * m.cols + c]
     matrix.Matrix(rows=1, cols=m.cols, data=flat)
+
+
+# fn softmax_rows(matrix: Matrix) -> Matrix:
+
